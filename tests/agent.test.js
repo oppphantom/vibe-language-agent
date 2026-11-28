@@ -5,11 +5,13 @@ const session=require('../backend/agent/session');
 const {analyzeMaterial,validateCourse}=require('../backend/agent/curriculum');
 const {journey}=require('../content/fixtures/demo');
 
-function finishTeaching(sessionId,nodeId,correctIndex=journey.nodes[0].correctIndex){
+function finishTeaching(sessionId,nodeId){
   for(const submissionId of ['teach-brief','teach-reading','teach-context']){
     session.teach({sessionId,nodeId,submissionId,action:'continue'});
   }
-  return session.teach({sessionId,nodeId,submissionId:'teach-check',action:'answer',choice:correctIndex});
+  const check=session.node(sessionId).teaching.check;
+  const correctText=journey.nodes[1].options[journey.nodes[1].correctIndex];
+  return session.teach({sessionId,nodeId,submissionId:'teach-check',action:'answer',choice:check.options.indexOf(correctText)});
 }
 
 test('the authored course starts a public dungeon without exposing answer keys',()=>{
@@ -41,7 +43,8 @@ test('teaching reveals reading and context in order, then remediation precedes a
   assert.equal(result.node.teaching.phase,'context');assert.ok(result.node.teaching.translation);
   result=session.teach({sessionId:created.id,nodeId,submissionId:'phase-3',action:'continue'});
   assert.equal(result.node.teaching.phase,'check');assert.equal(result.node.teaching.check.options.length,3);
-  const correctIndex=journey.nodes[0].correctIndex,wrongIndex=(correctIndex+1)%3;
+  const correctText=journey.nodes[1].options[journey.nodes[1].correctIndex];
+  const correctIndex=result.node.teaching.check.options.indexOf(correctText),wrongIndex=(correctIndex+1)%3;
   result=session.teach({sessionId:created.id,nodeId,submissionId:'wrong-check',action:'answer',choice:wrongIndex});
   assert.equal(result.event.type,'teaching-remedial');assert.equal(result.node.teaching.phase,'reading');
   session.teach({sessionId:created.id,nodeId,submissionId:'phase-4',action:'continue'});

@@ -98,6 +98,23 @@ async function main(){
       }
       return node;
     }
+    async function answerChallenge(id,node,counter,attempts){
+      const challenge=node.room.pending.challenge;
+      let choice=attempts.get(challenge.id)||0;
+      if(challenge.kind==='note'){
+        const line=node.material.lines.find(item=>item.id===challenge.lineId);
+        choice=challenge.optionLineIds?.indexOf(challenge.lineId)??challenge.options.indexOf(line?.text);
+      }
+      assert.ok(choice>=0&&choice<3,`No matching answer for ${challenge.id}`);
+      const answered=await call('/api/respond','POST',{sessionId:id,nodeId:node.id,
+        submissionId:`${id}-respond-${counter.count++}`,choice});
+      assert.equal(answered.status,200,answered.data.error?.message||'answer failed');
+      assert.ok(['correct','retry'].includes(answered.data.event.type));
+      if(answered.data.event.type==='retry'){
+        assert.equal(challenge.kind,'npc');
+        attempts.set(challenge.id,choice+1);
+      }
+    }
     async function complete(song,{branch=0,includeErrors=false}={}){
       const created=await call('/api/sessions','POST',{songId:song.id});
       assert.equal(created.status,201);assert.equal(created.data.language,song.language);
@@ -105,21 +122,12 @@ async function main(){
       const earlyRestart=await call(`/api/sessions/${id}/restart`,'POST');
       assert.equal(earlyRestart.status,409);assert.equal(earlyRestart.data.error.code,'RUN_INCOMPLETE');
       assert.ok(node.map.length>=3);assert.equal(node.room.tiles.length,9);assert.ok(!Object.hasOwn(node,'correctIndex'));
-      const moveState={count:0},teachState={count:0};
-      let responseCount=0;
+      const moveState={count:0},teachState={count:0},responseState={count:0},answerAttempts=new Map();
       for(let turns=0;turns<300&&(await call(`/api/sessions/${id}`)).data.status!=='completed';turns++){
         node=(await call(`/api/sessions/${id}/node`)).data;
         if(node.teaching.phase!=='ready'){node=await finishTeaching(id,node,teachState);continue}
         if(node.room.pending){
-          const challenge=node.room.pending.challenge;
-          let choice=0;
-          if(challenge.kind==='note'){
-            const line=node.material.lines.find(item=>item.id===challenge.lineId);
-            choice=challenge.optionLineIds?.indexOf(challenge.lineId)??challenge.options.indexOf(line?.text);
-          }
-          const answered=await call('/api/respond','POST',{sessionId:id,nodeId:node.id,
-            submissionId:`${id}-respond-${responseCount++}`,choice:Math.max(0,choice)});
-          assert.equal(answered.data.event.type,'correct');
+          await answerChallenge(id,node,responseState,answerAttempts);
           continue;
         }
         let target=null;
@@ -176,23 +184,14 @@ async function main(){
     const dynamicCreated=await call('/api/sessions','POST',{courseId:planned.result.courseId});
     assert.equal(dynamicCreated.status,201);assert.equal(dynamicCreated.data.mode,'ai_generated');
     const dynamicId=dynamicCreated.data.id;
-    const dynamicMoveState={count:0},dynamicTeachState={count:0};
-    let dynamicResponseCount=0;
+    const dynamicMoveState={count:0},dynamicTeachState={count:0},dynamicResponseState={count:0},dynamicAnswerAttempts=new Map();
     for(let turns=0;turns<300&&(await call(`/api/sessions/${dynamicId}`)).data.status!=='completed';turns++){
       const current=(await call(`/api/sessions/${dynamicId}/node`)).data;
       if(current.teaching.phase!=='ready'){
         await finishTeaching(dynamicId,current,dynamicTeachState);continue;
       }
       if(current.room.pending){
-        const challenge=current.room.pending.challenge;
-        let choice=0;
-        if(challenge.kind==='note'){
-          const line=current.material.lines.find(item=>item.id===challenge.lineId);
-          choice=challenge.optionLineIds?.indexOf(challenge.lineId)??challenge.options.indexOf(line?.text);
-        }
-        const answered=await call('/api/respond','POST',{sessionId:dynamicId,nodeId:current.id,
-          submissionId:`${dynamicId}-respond-${dynamicResponseCount++}`,choice:Math.max(0,choice)});
-        assert.equal(answered.data.event.type,'correct');
+        await answerChallenge(dynamicId,current,dynamicResponseState,dynamicAnswerAttempts);
         continue;
       }
       let target;

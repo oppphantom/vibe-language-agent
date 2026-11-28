@@ -1,5 +1,6 @@
 'use strict';
 const {fallbackDungeon}=require('./dungeon-agent');
+const {arrangeChoices}=require('./choice-order');
 
 const width=19,height=9;
 const personas={
@@ -70,7 +71,7 @@ function makeNode(level,index,count,course) {
 }
 
 function createDungeonGame(course,lineCatalog) {
-  const dungeon=course.dungeon||fallbackDungeon(course,lineCatalog);
+  const dungeon=arrangeChoices(structuredClone(course.dungeon||fallbackDungeon(course,lineCatalog)));
   const playableSongs=new Set(course.materials?.songs.filter(song=>song.provider).map(song=>song.id));
   const playableLineIds=new Set(lineCatalog.filter(line=>playableSongs.has(line.songId)).map(line=>line.id));
   const nodes=dungeon.levels.map((level,index)=>({
