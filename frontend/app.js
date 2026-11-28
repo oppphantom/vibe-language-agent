@@ -59,9 +59,9 @@ $('teachingPlay').onclick=playTeachingEvidence;
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function selectedLanguage(){return $('learningLanguage').value||'ko'}
 function languageLabel(code){
-  return state.languages.find(item=>item.code===code)?.label||{ko:'韩语',ja:'日语'}[code]||'韩语';
+  return state.languages.find(item=>item.code===code)?.label||{ko:'韩语',ja:'日语',en:'英语'}[code]||'韩语';
 }
-function languageClass(code){return `language-text language-${['ko','ja'].includes(code)?code:'ko'}`}
+function languageClass(code){return `language-text language-${['ko','ja','en'].includes(code)?code:'ko'}`}
 const stepOrder=['choose','listen','generate'];
 function setStep(name,detail){
   state.currentStep=stepOrder.includes(name)?name:'choose';
@@ -82,7 +82,7 @@ function setStudyTabEnabled(enabled){
   tab.setAttribute('aria-disabled',String(!enabled));
 }
 function updateLanguageControls(){
-  const language=selectedLanguage(),label=languageLabel(language),examples={ko:'다시',ja:'また'};
+  const language=selectedLanguage(),label=languageLabel(language),examples={ko:'다시',ja:'また',en:'again'};
   state.learningLanguage=language;localStorage.setItem('vibe-learning-language',language);
   if(state.session&&state.session.language!==language){
     state.session=null;state.node=null;$('lesson').hidden=true;localStorage.removeItem('vibe-starter-session');

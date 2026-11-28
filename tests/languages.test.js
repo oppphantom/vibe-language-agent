@@ -11,13 +11,13 @@ const {findQqLyrics}=require('../backend/media/qq-lyrics');
 const model=require('../backend/agent/model');
 const {songs,journeys}=require('../content/fixtures/demo');
 
-test('language registry accepts Korean and Japanese and rejects unknown codes',()=>{
-  assert.deepEqual(publicLanguages().map(item=>item.code),['ko','ja']);
+test('language registry accepts Korean, Japanese and English and rejects unknown codes',()=>{
+  assert.deepEqual(publicLanguages().map(item=>item.code),['ko','ja','en']);
   assert.equal(languageInfo('ja').nativeLabel,'日本語');
   assert.equal(normalizeLanguage('JA'),'ja');
   for(const code of ['zh','ZH'])assert.throws(()=>normalizeLanguage(code),error=>error.code==='INVALID_INPUT');
   assert.throws(()=>validateSong({...songs[0],language:'zh'}),error=>error.code==='INVALID_INPUT');
-  assert.throws(()=>normalizeLanguage('en'),error=>error.code==='INVALID_INPUT');
+  assert.equal(normalizeLanguage('EN'),'en');
   for(const song of songs)assert.equal(validateSong(song).languageLabel,languageInfo(song.language).label);
 });
 

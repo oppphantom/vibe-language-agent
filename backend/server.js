@@ -18,6 +18,7 @@ const qqLibrary=require('./media/qq-library');
 const qqPlaylist=require('./media/qq-playlist');
 const {findQqLyrics}=require('./media/qq-lyrics');
 const libraryIndex=require('./media/library-index');
+const builtin=require('./media/builtin');
 const {songs,lines}=require('../content/fixtures/demo');
 const {validateLine,validateSong}=require('../shared/contract');
 const {normalizeLanguage,publicLanguages}=require('../shared/languages');
@@ -142,6 +143,16 @@ function createServer(){return http.createServer(async(req,res)=>{
     if(req.method==='GET'&&url.pathname==='/api/songs')return send(res,200,{
       songs:publicSongs,lines,languages:publicLanguages(),provenance:'原创教学样例；非实时 Agent 生成'
     });
+    if(req.method==='GET'&&url.pathname==='/api/builtin/songs')return send(res,200,{songs:builtin.songs(url.searchParams.has('language')?normalizeLanguage(url.searchParams.get('language')):null)});
+    if(req.method==='GET'&&url.pathname==='/api/builtin/lyrics'){
+      const result=builtin.lyrics(url.searchParams.get('id'));
+      return result?send(res,200,result):send(res,404,{error:{code:'NOT_FOUND',message:'内置歌曲不存在'}});
+    }
+    const builtinAudio=url.pathname.match(/^\/api\/builtin\/audio\/([a-z0-9-]+)$/);
+    if(['GET','HEAD'].includes(req.method)&&builtinAudio){
+      if(builtin.audio(req,res,'builtin-'+builtinAudio[1]))return;
+      return send(res,404,{error:{code:'NOT_FOUND',message:'内置音频不存在'}});
+    }
     if(req.method==='GET'&&url.pathname==='/api/playback/capabilities')return send(res,200,{offline:capabilities('offline'),localAudio:capabilities('local_audio'),macMusic:capabilities('mac_music'),systemPlayer:capabilities('system_player')});
     if(req.method==='GET'&&url.pathname.startsWith('/api/sessions/')){
       const id=url.pathname.split('/')[3];

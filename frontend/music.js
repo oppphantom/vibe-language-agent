@@ -1,10 +1,11 @@
 'use strict';
 (() => {
   const $=id=>document.getElementById(id);
-  const state={song:null,lines:[],connected:false,provider:'apple',platform:'unknown',modelConfigured:false,qqSongs:[],qqSource:'本机 QQ 音乐',neteasePlaylists:[],pendingSong:null,connecting:false};
+  const state={song:null,lines:[],connected:false,provider:'builtin',platform:'unknown',modelConfigured:false,qqSongs:[],qqSource:'本机 QQ 音乐',neteasePlaylists:[],pendingSong:null,connecting:false};
   let pendingCheckTimer=null,pendingCheckAttempts=0;
-  const providerName={apple:'Mac「音乐」',qqmusic:'QQ 音乐',netease:'网易云音乐'};
-  const languageName={ko:'韩语',ja:'日语'};
+  const providerName={builtin:'内置播放器',apple:'Mac「音乐」',qqmusic:'QQ 音乐',netease:'网易云音乐'};
+  const languageName={ko:'韩语',ja:'日语',en:'英语'};
+  const builtinAudio=new Audio();let builtinTimer=null,builtinGeneration=0;
   const normal=s=>String(s||'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const offsetKey=song=>'vibe-music-offset:'+(song.provider||'apple')+':'+song.artist+':'+song.title;
   const recordKey=song=>'vibe-record-notes:'+(song.provider||'apple')+':'+song.artist+':'+song.title+':'+song.durationMs;
@@ -83,7 +84,7 @@
   };
   const make=(tag,value,className)=>{const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el};
   const learningLanguage=()=>$('learningLanguage')?.value||'ko';
-  const languageClass=code=>`language-text language-${['ko','ja'].includes(code)?code:'ko'}`;
+  const languageClass=code=>`language-text language-${['ko','ja','en'].includes(code)?code:'ko'}`;
   const shelfPairs=[['musicSongs','musicSongsScroll'],['qqLibraryResults','qqLibraryScroll'],['neteaseResults','neteaseScroll']];
   function updateShelfScroll(shelfId,controlId){
     requestAnimationFrame(()=>{
@@ -101,6 +102,8 @@
   }
   window.addEventListener('resize',()=>shelfPairs.forEach(pair=>updateShelfScroll(...pair)));
   document.addEventListener('learning-language-change',()=>{
+    builtinGeneration++;builtinAudio.pause();if(builtinTimer)clearInterval(builtinTimer);builtinTimer=null;
+    if(state.provider==='builtin')loadBuiltins();
     if(!state.song||state.song.language===learningLanguage())return;
     state.song=null;state.lines=[];$('musicSongTitle').textContent='';
     window.vibeSteps?.set('choose','学习语言已切换，请重新选歌。');
@@ -112,6 +115,19 @@
   async function request(path,method='GET',body){
     const response=await fetch(path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     const data=await response.json();if(!response.ok)throw Error(data.error?.message||'请求失败');return data;
+  }
+  async function loadBuiltins(){
+    try{const data=await request('/api/builtin/songs?'+new URLSearchParams({language:learningLanguage()}));
+      if(state.provider!=='builtin')return;
+      $('musicSongs').replaceChildren();
+      for(const song of data.songs){const card=make('article','','song-card');
+        card.append(make('small',languageName[song.language]+' · 内置歌曲 · 同步歌词待复核'),make('h2',song.title),
+          make('p',song.artist+' · '+time(song.durationMs)));
+        const button=make('button','查看歌词与逐句播放');button.type='button';
+        button.onclick=()=>selectSong({...song,provider:'builtin'});card.append(button);$('musicSongs').append(card)}
+      $('musicStatus').textContent=data.songs.length?`当前语言有 ${data.songs.length} 首内置歌曲。选择一首开始。`:'当前语言暂无内置歌曲。';
+      updateShelfScroll('musicSongs','musicSongsScroll');
+    }catch(error){$('musicStatus').textContent='内置歌曲加载失败：'+error.message}
   }
   function renderModelStrip(config){
     const configured=config?.configured===true;
@@ -201,12 +217,13 @@
   }
   function updateProvider(){
     clearPendingCheck();state.provider=$('musicProvider').value;state.connected=false;state.song=null;state.lines=[];state.pendingSong=null;
+    builtinGeneration++;builtinAudio.pause();if(builtinTimer)clearInterval(builtinTimer);builtinTimer=null;
     $('musicSongs').replaceChildren();$('musicSongTitle').textContent='';
     clearSongActions();
     window.vibeSteps?.set('choose','连接音乐载入自己的歌。');
     lockMusicStudy('连接本地音乐并读取当前歌曲后，这里会自动解锁。');
     $('musicPlayback').textContent='选择一句歌词开始播放。';
-    const apple=state.provider==='apple';$('loadLibrary').hidden=!apple;$('libraryArtistLabel').hidden=!apple;
+    const apple=state.provider==='apple',builtin=state.provider==='builtin';$('loadLibrary').hidden=!apple;$('libraryArtistLabel').hidden=!apple;$('connectMusic').hidden=builtin;
     $('neteaseSearch').hidden=state.provider!=='netease';$('neteaseResults').replaceChildren();$('neteaseSearchStatus').textContent='';
     $('qqLibraryPanel').hidden=state.provider!=='qqmusic';$('qqLibraryResults').replaceChildren();$('qqLibraryStatus').textContent='';
     $('discoverForm').querySelector('button').disabled=!apple;
@@ -214,6 +231,7 @@
     $('musicStatus').textContent='选择音乐软件，然后连接本地音乐。';
     document.documentElement.classList.remove('has-dense-glass');
     shelfPairs.forEach(pair=>updateShelfScroll(...pair));
+    if(builtin)loadBuiltins();
   }
   $('musicProvider').onchange=updateProvider;
   function playAddress(song){
@@ -413,6 +431,7 @@
     if(playlist)showNeteaseResults(playlist.songs,`歌单「${playlist.name}」`);
   };
   async function selectSong(song){
+    builtinGeneration++;builtinAudio.pause();if(builtinTimer)clearInterval(builtinTimer);builtinTimer=null;
     song.language=song.language||learningLanguage();song.provider=song.provider||state.provider;
     state.song=song;state.lines=[];
     window.vibeSteps?.set('listen','正在匹配「'+song.title+'」的同步歌词。');
@@ -421,12 +440,12 @@
     $('musicLearning').hidden=true;$('planStatus').textContent='';
     $('analysisResults').replaceChildren();$('analysisStatus').textContent='正在载入歌词…';
     $('musicSongTitle').textContent=`${song.title} · ${song.artist} · ${languageName[song.language]||'韩语'}`;
-    $('systemControls').hidden=!song.provider||song.provider==='apple'||!song.playbackVerified;
+    $('systemControls').hidden=!song.provider||['apple','builtin'].includes(song.provider)||!song.playbackVerified;
     $('musicPlayback').textContent='选择一句歌词开始播放。';
     $('musicOffset').value=localStorage.getItem(offsetKey(song))||'0';
     $('musicSource').textContent='正在匹配同步歌词与音频版本…';$('musicLyrics').replaceChildren();
     $('musicStudy').scrollIntoView({behavior:'smooth',block:'start'});
-    try{const data=await request('/api/lyrics/search','POST',song);
+    try{const data=song.provider==='builtin'?await request('/api/builtin/lyrics?'+new URLSearchParams({id:song.id})):await request('/api/lyrics/search','POST',song);
       if(state.song!==song||state.provider!==song.provider)return;
       if(data.status!=='unverified'||!data.lines?.length){window.vibeSteps?.set('listen','没有找到匹配的同步歌词。');lockMusicStudy('没有找到与资料库版本时长匹配的同步歌词。请换一首歌，或核对歌曲版本与时长。');return}
       state.lines=data.lines;
@@ -436,12 +455,12 @@
       }
       if(song.provider==='netease'&&data.song?.source?.id)song.providerId=String(data.song.source.id);
       if(song.provider==='netease'&&song.playbackVerified)showCurrentSong(song);
-      $('musicSource').textContent=`来源：${data.source} · 未经人工核对 · ${data.lines.length} 行歌词${song.provider&&song.provider!=='apple'&&!song.playbackVerified?`；请先在${providerName[song.provider]}客户端播放这首歌，再连接本地音乐。`:''}`;
+      $('musicSource').textContent=`来源：${data.source} · ${data.lines.length} 行歌词${song.provider&&!['apple','builtin'].includes(song.provider)&&!song.playbackVerified?`；请先在${providerName[song.provider]}客户端播放这首歌，再连接本地音乐。`:''}`;
       for(const line of data.lines){const row=document.createElement('div');row.className='lyric-study-row';
         const button=document.createElement('button');button.type='button';button.className='lyric-row';
         button.append(make('span',time(line.startMs)),make('strong',line.text,languageClass(song.language)));
-        button.disabled=line.endMs===null||(song.provider&&song.provider!=='apple'&&!song.playbackVerified);
-        button.title=line.endMs===null?'缺少句末时间，不能自动暂停':song.provider&&song.provider!=='apple'&&!song.playbackVerified?'当前仅预览歌词；连接正在播放的同一版本后可逐句播放':`在${providerName[song.provider||'apple']}播放这一句`;
+        button.disabled=line.endMs===null||(song.provider&&!['apple','builtin'].includes(song.provider)&&!song.playbackVerified);
+        button.title=line.endMs===null?'缺少句末时间，不能自动暂停':song.provider&&!['apple','builtin'].includes(song.provider)&&!song.playbackVerified?'当前仅预览歌词；连接正在播放的同一版本后可逐句播放':`在${providerName[song.provider||'apple']}播放这一句`;
         button.onclick=()=>play(song,line);
         const unlock=make('button','解锁这句','record-unlock');unlock.type='button';unlock.disabled=button.disabled;
         unlock.onclick=()=>openRecord(line);row.append(button,unlock);$('musicLyrics').append(row)}
@@ -550,6 +569,24 @@
     const startMs=line.startMs+offset,endMs=line.endMs+offset;
     if(startMs<0||endMs<=startMs){output.textContent='时间偏移超出可播放范围。';return}
     output.textContent=`正在让${providerName[song.provider||'apple']}跳到 ${song.title} 的 ${time(startMs)}…`;
+    if(song.provider==='builtin'){
+      try{
+        const generation=++builtinGeneration;
+        builtinAudio.pause();if(builtinTimer)clearInterval(builtinTimer);
+        if(builtinAudio.getAttribute('src')!==song.audio?.url){builtinAudio.src=song.audio.url;builtinAudio.load()}
+        if(builtinAudio.readyState<1)await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(Error('音频加载超时')),10000);
+          builtinAudio.addEventListener('loadedmetadata',()=>{clearTimeout(timer);resolve()},{once:true});
+          builtinAudio.addEventListener('error',()=>{clearTimeout(timer);reject(Error('音频加载失败'))},{once:true});
+        });
+        if(generation!==builtinGeneration)return false;
+        builtinAudio.currentTime=startMs/1000;await builtinAudio.play();
+        if(generation!==builtinGeneration){builtinAudio.pause();return false}
+        builtinTimer=setInterval(()=>{if(generation!==builtinGeneration||builtinAudio.currentTime>=endMs/1000-.05||builtinAudio.ended){builtinAudio.pause();clearInterval(builtinTimer);builtinTimer=null}},50);
+        output.textContent=`正在播放 ${song.title} · ${time(startMs)}，将在 ${time(endMs)} 暂停。`;
+        return true;
+      }catch(error){output.textContent='播放失败：'+error.message;return false}
+    }
     try{const result=await request(song.provider&&song.provider!=='apple'?'/api/player/play-line':'/api/mac/play-line','POST',{source:song.provider,title:song.title,artist:song.artist,album:song.album||'',durationMs:song.durationMs,startMs,endMs});
       if(!result.ok)throw Error(result.reason==='not_in_library'?'歌曲不在「音乐」资料库':result.reason||'播放未成功');
       output.textContent=`已定位 ${song.title} · ${time(startMs)}，预计在 ${time(endMs)} 自动暂停。`;
@@ -580,7 +617,7 @@
     await loadModelConfig();
     if(state.platform==='win32'){
       $('musicProvider').querySelector('option[value=apple]')?.remove();
-      $('musicProvider').value='qqmusic';$('qqLibrary').hidden=true;
+      $('qqLibrary').hidden=true;
       if($('discoverDrawer'))$('discoverDrawer').hidden=true;
     }else $('neteasePlaylists').hidden=true;
     updateProvider();

@@ -129,8 +129,8 @@
     </div>
 
     <section id="musicLibrary">
-      <div class="section-head"><span>01 / 用你自己的歌</span><span class="tag">本机播放</span></div>
-      <p>读取当前歌曲或歌单；匹配同步歌词后，可按句听原声，并开始自己的课程。</p>
+      <div class="section-head"><span>01 / 选择歌曲</span><span class="tag">本机播放</span></div>
+      <p>内置教学歌曲可直接选择并逐句听原声；也可连接自己的音乐软件，载入喜欢的歌。</p>
       <ol id="stepRail" class="step-rail" aria-label="学习流程">
         <li class="step is-active" data-step="choose" aria-current="step"><span class="step__text"><strong>选歌</strong><small>自己的歌</small></span></li>
         <li class="step" data-step="listen"><span class="step__text"><strong>听原声</strong><small>同步歌词</small></span></li>
@@ -144,6 +144,7 @@
       <div class="controls">
         <label>音乐来源
           <select id="musicProvider">
+            <option value="builtin">内置教学歌曲</option>
             <option value="apple">Mac「音乐」</option>
             <option value="qqmusic">QQ 音乐</option>
             <option value="netease">网易云音乐</option>

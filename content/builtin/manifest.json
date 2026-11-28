@@ -1,0 +1,112 @@
+[
+  {
+    "id": "builtin-cruel-summer",
+    "title": "Cruel Summer",
+    "artist": "Taylor Swift",
+    "language": "en",
+    "languageLabel": "英语",
+    "version": "Lover (deluxe album, version 3)",
+    "durationMs": 178469,
+    "source": {
+      "kind": "builtin_audio",
+      "label": "用户提供的录音",
+      "lyricSource": "LRCLIB",
+      "lyricId": 8341132
+    },
+    "audio": {
+      "available": true,
+      "url": "/api/builtin/audio/cruel-summer"
+    },
+    "slug": "cruel-summer",
+    "lyricCount": 64,
+    "lyricStatus": "unverified"
+  },
+  {
+    "id": "builtin-rolling-in-the-deep",
+    "title": "Rolling in the Deep",
+    "artist": "Adele",
+    "language": "en",
+    "languageLabel": "英语",
+    "version": "21",
+    "durationMs": 229329,
+    "source": {
+      "kind": "builtin_audio",
+      "label": "用户提供的录音",
+      "lyricSource": "LRCLIB",
+      "lyricId": 7137377
+    },
+    "audio": {
+      "available": true,
+      "url": "/api/builtin/audio/rolling-in-the-deep"
+    },
+    "slug": "rolling-in-the-deep",
+    "lyricCount": 68,
+    "lyricStatus": "unverified"
+  },
+  {
+    "id": "builtin-memories",
+    "title": "Memories",
+    "artist": "RIIZE",
+    "language": "ko",
+    "languageLabel": "韩语",
+    "version": "Memories",
+    "durationMs": 178051,
+    "source": {
+      "kind": "builtin_audio",
+      "label": "用户提供的录音",
+      "lyricSource": "LRCLIB",
+      "lyricId": 5189450
+    },
+    "audio": {
+      "available": true,
+      "url": "/api/builtin/audio/memories"
+    },
+    "slug": "memories",
+    "lyricCount": 62,
+    "lyricStatus": "unverified"
+  },
+  {
+    "id": "builtin-odyssey",
+    "title": "Odyssey",
+    "artist": "RIIZE",
+    "language": "ko",
+    "languageLabel": "韩语",
+    "version": "ODYSSEY - The 1st Album",
+    "durationMs": 152294,
+    "source": {
+      "kind": "builtin_audio",
+      "label": "用户提供的录音",
+      "lyricSource": "LRCLIB",
+      "lyricId": 21574225
+    },
+    "audio": {
+      "available": true,
+      "url": "/api/builtin/audio/odyssey"
+    },
+    "slug": "odyssey",
+    "lyricCount": 44,
+    "lyricStatus": "unverified"
+  },
+  {
+    "id": "builtin-gunjo",
+    "title": "群青",
+    "artist": "YOASOBI",
+    "language": "ja",
+    "languageLabel": "日语",
+    "version": "THE BOOK EP",
+    "durationMs": 248477,
+    "source": {
+      "kind": "builtin_audio",
+      "label": "用户提供的录音",
+      "lyricSource": "LRCLIB",
+      "lyricId": 5557410
+    },
+    "audio": {
+      "available": true,
+      "url": "/api/builtin/audio/gunjo"
+    },
+    "slug": "gunjo",
+    "lyricCount": 69,
+    "lyricStatus": "unverified"
+  }
+]

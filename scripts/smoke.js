@@ -40,7 +40,7 @@ async function main(){
   try{
     assert.equal((await call('/api/health')).data.ok,true);
     const catalog=(await call('/api/songs')).data;
-    assert.deepEqual(catalog.languages.map(item=>item.code),['ko','ja']);
+    assert.deepEqual(catalog.languages.map(item=>item.code),['ko','ja','en']);
     assert.equal(catalog.songs.length,4);
     assert.ok(catalog.songs.every(song=>song.languageLabel));
     for(const song of catalog.songs){
@@ -216,9 +216,9 @@ async function main(){
     }
     const dynamicFinished=(await call(`/api/sessions/${dynamicId}`)).data;
     assert.equal(dynamicFinished.status,'completed');assert.ok(dynamicFinished.game.cards.length>=1);
-    const invalidLanguage=await call('/api/lyrics/search','POST',{title:'Song',artist:'Artist',durationMs:120000,language:'en'});
+    const invalidLanguage=await call('/api/lyrics/search','POST',{title:'Song',artist:'Artist',durationMs:120000,language:'zh'});
     assert.equal(invalidLanguage.status,400);assert.equal(invalidLanguage.data.error.code,'INVALID_INPUT');
-    console.log('HTTP smoke passed: ko/ja + AI dungeon → notes/NPCs/cards → scattered character chain');
+    console.log('HTTP smoke passed: ko/ja/en + built-in catalog + AI dungeon → notes/NPCs/cards → scattered character chain');
   }finally{planner.plan=originalPlan;await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

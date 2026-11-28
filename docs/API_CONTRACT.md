@@ -4,7 +4,7 @@
 
 | 对象 | 必需字段与含义 |
 | --- | --- |
-| `Song` | 稳定 `id`、`title`、`artist`、`language`（`ko` / `ja`）、`languageLabel`、`version`、`durationMs`、`source`；离线样例还提供 `audio.available` 与原因。 |
+| `Song` | 稳定 `id`、`title`、`artist`、`language`（`ko` / `ja` / `en`）、`languageLabel`、`version`、`durationMs`、`source`；内置歌曲提供 `audio.available` 和音频路径。 |
 | `LyricLine` | `id`、`songId`、`text`、`startMs`、`endMs`、`source`、`reviewStatus`（`original`、`verified`、`unverified`）。 |
 | `PlaybackCapabilities` | `seek`、`lineLoop`、`speed`、`wordSeek` 布尔值及不支持时的 `reason`。 |
 | `LearningTarget` | `expression`、`skill`、`evidenceLineIds`、`prerequisites`。 |
@@ -18,7 +18,9 @@
 
 ## 离线教学回合
 
-`GET /api/songs` 返回 `songs`、`lines`、`languages` 和来源说明。`languages` 当前为韩语 `ko`、日语 `ja`。网页操作界面保持中文，语言字段表示学习目标语言。`zh` 已移除，传入时返回 `400 INVALID_INPUT`；旧浏览器保存的中文选择会回退到韩语。
+`GET /api/songs` 返回 `songs`、`lines`、`languages` 和来源说明。`languages` 当前为韩语 `ko`、日语 `ja`、英语 `en`。网页操作界面保持中文，语言字段表示学习目标语言。`zh` 已移除，传入时返回 `400 INVALID_INPUT`；旧浏览器保存的中文选择会回退到韩语。
+
+内置曲库接口：`GET /api/builtin/songs?language=en|ko|ja` 返回本地五首歌曲的元信息；`GET /api/builtin/lyrics?id=builtin-...` 返回与录音时长匹配的同步歌词，状态为 `unverified`；`GET /api/builtin/audio/<slug>` 支持 `Range` 分段请求以供网页定位和逐句播放。音频与歌词存于 `content/builtin/`，不经外部音乐客户端。
 
 ```http
 POST /api/sessions

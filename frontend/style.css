@@ -235,6 +235,7 @@ a:hover{color:var(--blue-dark)}
 }
 .korean.language-ko,.language-text.language-ko{font-family:var(--font-ko)}
 .korean.language-ja,.language-text.language-ja{font-family:var(--font-ja)}
+.korean.language-en,.language-text.language-en{font-family:var(--font-language)}
 
 .language-switch{
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;

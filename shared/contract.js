@@ -75,7 +75,7 @@ function validateSong(song) {
   const playback={};
   if (song.album !== undefined) playback.album=bounded(song.album,'专辑',150);
   if (song.provider !== undefined) {
-    if (!['apple','qqmusic','netease'].includes(song.provider)) fail('音乐来源无效');
+    if (!['builtin','apple','qqmusic','netease'].includes(song.provider)) fail('音乐来源无效');
     playback.provider=song.provider;
   }
   if (song.providerId !== undefined && song.providerId !== '') {
