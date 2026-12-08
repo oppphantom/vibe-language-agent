@@ -254,6 +254,11 @@ async function handle(req,res,ctx={}){
   const port=req.socket?.localPort;
   if(!originAllowed(req,publicMode,port))return send(res,403,{error:{code:'ORIGIN_DENIED',message:'仅允许当前站点页面调用'}});
   const url=new URL(req.url,requestBase(req,publicMode,port));
+  const rewrittenPath=url.searchParams.get('__path');
+  if(rewrittenPath!==null){
+    url.searchParams.delete('__path');
+    url.pathname='/api/'+String(rewrittenPath).replace(/^\/+/,'');
+  }
   try{
     if(publicMode)return await handlePublic(req,res,url);
     if(req.method==='GET'&&assets[url.pathname]){

@@ -5,17 +5,15 @@
   "outputDirectory": "public",
   "regions": ["hkg1"],
   "functions": {
-    "api/**/*.js": {
+    "api/index.js": {
       "maxDuration": 300,
       "memory": 1024,
-      "includeFiles": [
-        "content/builtin/lyrics/**",
-        "content/builtin/manifest.json"
-      ]
+      "includeFiles": "content/builtin/lyrics/**"
     }
   },
   "rewrites": [
-    { "source": "/api/builtin/audio/:slug", "destination": "/audio/:slug.mp3" }
+    { "source": "/api/builtin/audio/:slug", "destination": "/audio/:slug.mp3" },
+    { "source": "/api/:path*", "destination": "/api/index?__path=:path*" }
   ],
   "headers": [
     {
