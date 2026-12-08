@@ -472,7 +472,8 @@ async function restartAdventure(button){
   audioStatus.textContent='正在重新生成知识关卡…';
   $('modalFeedback').textContent='';
   try{
-    const result=await api(`/api/sessions/${encodeURIComponent(state.session.id)}/restart`,'POST');
+    const modelConfig=window.vibeRuntime?.publicMode?window.vibeByok?.get():null;
+    const result=await api(`/api/sessions/${encodeURIComponent(state.session.id)}/restart`,'POST',modelConfig?{modelConfig}:undefined);
     setRestartLock(false);
     state.session=result.session;state.node=result.node;
     state.roomLog=[];state.attempt=1;state.finalPlaybackNodeId=null;state.finalPlaybackToken++;state.finalPlayback=null;

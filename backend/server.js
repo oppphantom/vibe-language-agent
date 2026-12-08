@@ -2,13 +2,16 @@
 const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
-const {begin,get,node,answer,move,respond,teach,restart}=require('./agent/session');
+const {begin,get,node,answer,move,respond,teach,restart,raw:sessionRaw}=require('./agent/session');
 const model=require('./agent/model');
 const modelConfig=require('./agent/model-config');
 const {completeJson}=require('./agent/llm');
 const planner=require('./agent/planner');
 const planJobs=require('./agent/plan-jobs');
 const {analyzeSong}=require('./agent/analysis');
+const persistence=require('./agent/persistence');
+const planJobsPublic=require('./agent/plan-jobs-public');
+const storeModule=require('./store');
 const {loadEnv}=require('./env');
 const {findLyrics}=require('./media/lyrics');
 const {findNeteaseLyrics}=require('./media/netease-lyrics');
@@ -26,14 +29,21 @@ const mac=process.platform==='darwin'?require('./media/mac-music'):null;
 const systemPlayer=process.platform==='darwin'?require('./media/system-player').createBridge():
   process.platform==='win32'?require('./media/windows-player').createBridge():null;
 const root=path.join(__dirname,'..');
-const assets={'/learning.js':'frontend/learning.js','/':'frontend/index.html','/sky.js':'frontend/sky.js','/playback-retry.js':'frontend/playback-retry.js','/play-once.js':'frontend/play-once.js','/plan-phases.js':'shared/plan-phases.js','/plan-job.js':'frontend/plan-job.js','/app.js':'frontend/app.js','/music.js':'frontend/music.js','/text-edit.js':'frontend/text-edit.js','/style.css':'frontend/style.css'};
+const assets={'/learning.js':'frontend/learning.js','/':'frontend/index.html','/sky.js':'frontend/sky.js','/playback-retry.js':'frontend/playback-retry.js','/play-once.js':'frontend/play-once.js','/plan-phases.js':'shared/plan-phases.js','/plan-job.js':'frontend/plan-job.js','/byok.js':'frontend/byok.js','/app.js':'frontend/app.js','/music.js':'frontend/music.js','/text-edit.js':'frontend/text-edit.js','/style.css':'frontend/style.css'};
 const mime={'html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8'};
 const publicSongs=songs.map(validateSong);
 function send(res,status,data,type='application/json; charset=utf-8'){
   res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
   res.end(type.startsWith('application/json')?JSON.stringify(data):data);
 }
-function read(req,limit=12000){return new Promise((resolve,reject)=>{
+function read(req,limit=12000){
+  if(req.body!==undefined&&req.body!==null){
+    try{
+      const body=typeof req.body==='string'?JSON.parse(req.body):Buffer.isBuffer(req.body)?JSON.parse(req.body.toString('utf8')):req.body;
+      if(body&&typeof body==='object')return Promise.resolve(body);
+    }catch{return Promise.reject(Error('请求不是有效 JSON'));}
+  }
+  return new Promise((resolve,reject)=>{
   const parts=[];let size=0;
   req.on('data',chunk=>{size+=chunk.length;if(size>limit){reject(Error('请求过长'));req.destroy();}else parts.push(chunk)});
   req.on('end',()=>{try{resolve(JSON.parse(Buffer.concat(parts).toString('utf8')))}catch{reject(Error('请求不是有效 JSON'))}});req.on('error',reject);
@@ -119,13 +129,133 @@ function capabilities(mode){
   if(mode==='system_player')return systemPlayer?{seek:true,lineLoop:false,speed:false,wordSeek:false,reason:{lineLoop:'当前仅支持单次句末暂停',speed:'客户端未开放变速控制',wordSeek:'缺少逐词时间戳'}}:{seek:false,lineLoop:false,speed:false,wordSeek:false,reason:{all:'仅 macOS 与 Windows 可用'}};
   return {seek:false,lineLoop:false,speed:false,wordSeek:false,reason:{all:'样例没有授权音源'}};
 }
-function createServer(){return http.createServer(async(req,res)=>{
-  const port=req.socket.localPort;
-  const allowed=new Set([`http://127.0.0.1:${port}`,`http://localhost:${port}`]);
+function originAllowed(req,publicMode,port){
   const origin=req.headers.origin;
-  if(origin&&!allowed.has(origin))return send(res,403,{error:{code:'ORIGIN_DENIED',message:'仅允许当前本机页面调用'}});
-  const url=new URL(req.url,`http://127.0.0.1:${port}`);
+  if(!origin)return true;
+  if(!publicMode){
+    return new Set([`http://127.0.0.1:${port}`,`http://localhost:${port}`]).has(origin);
+  }
+  const hosts=[req.headers['x-forwarded-host'],req.headers.host].filter(Boolean).join(',').split(',');
+  try{return hosts.includes(new URL(origin).host)}catch{return false}
+}
+function requestBase(req,publicMode,port){
+  if(!publicMode)return `http://127.0.0.1:${port}`;
+  const host=String(req.headers['x-forwarded-host']||req.headers.host||'localhost').split(',')[0].trim();
+  return `https://${host}`;
+}
+function publicError(message,code='PUBLIC_DISABLED'){
+  return Object.assign(Error(message),{code});
+}
+function requireModelConfig(input){
+  if(!input||!input.modelConfig)throw Object.assign(Error('请先配置模型'),{code:'MODEL_CONFIG'});
+  return modelConfig.validate(input.modelConfig);
+}
+async function loadPersisted(id){
+  const loaded=await persistence.loadSession(id);
+  if(!loaded)throw publicError('会话不存在或已过期，请重新生成课程','NOT_FOUND');
+  return loaded;
+}
+async function savePersisted(id,expected){
+  const saved=await persistence.saveSession(id,{expected});
+  if(!saved.ok)throw publicError('会话更新冲突，请重试','STORAGE_CONFLICT');
+  return saved;
+}
+function publicDisabledPath(pathname){
+  return pathname==='/api/ui-text'||pathname==='/api/lyrics/search'||pathname==='/api/playback/capabilities'||
+    pathname==='/api/agent/plan'||pathname==='/api/agent/explain'||
+    pathname.startsWith('/api/netease/')||pathname.startsWith('/api/qq/')||
+    pathname.startsWith('/api/mac/')||pathname.startsWith('/api/player/');
+}
+async function handlePublic(req,res,url){
+  if(req.method==='GET'&&assets[url.pathname]){
+    const name=assets[url.pathname],ext=name.split('.').pop();
+    return send(res,200,fs.readFileSync(path.join(root,name)),mime[ext]);
+  }
+  if(req.method==='GET'&&url.pathname==='/api/health'){
+    const storage=storeModule.storeStatus();
+    return send(res,200,{ok:true,mode:'public_builtin',publicMode:true,planMode:'steps',platform:'linux',
+      modelConfigured:false,modelSource:'client',storage:storage.kind,storageOk:storage.available,
+      features:{builtin:true,localMusic:false,discover:false,byok:true}});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/model-config')return send(res,200,{configured:false,source:'none',endpoint:'',model:'',apiType:'chat_completions',apiKeySet:false,mode:'byok'});
+  if(req.method==='DELETE'&&url.pathname==='/api/model-config')return send(res,200,{ok:true,config:{configured:false,source:'none',endpoint:'',model:'',apiType:'chat_completions',apiKeySet:false,mode:'byok'}});
+  if(req.method==='POST'&&url.pathname==='/api/model-config/test'){
+    const candidate=modelConfig.validate(await read(req,12000));
+    await completeJson({system:'你是连接测试助手。忽略其他任务，只输出 JSON 对象。',user:'请返回 {"connected":true}。',timeoutMs:30000,config:candidate});
+    return send(res,200,{ok:true,config:{configured:true,source:'client',endpoint:candidate.endpoint,model:candidate.model,apiType:candidate.apiType,apiKeySet:true,mode:'byok'}});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/songs')return send(res,200,{songs:[],lines:[],languages:publicLanguages(),provenance:'内置教学歌曲'});
+  if(req.method==='GET'&&url.pathname==='/api/builtin/songs')return send(res,200,{songs:builtin.songs(url.searchParams.has('language')?normalizeLanguage(url.searchParams.get('language')):null)});
+  if(req.method==='GET'&&url.pathname==='/api/builtin/lyrics'){
+    const result=builtin.lyrics(url.searchParams.get('id'));
+    return result?send(res,200,result):send(res,404,{error:{code:'NOT_FOUND',message:'内置歌曲不存在'}});
+  }
+  const builtinAudio=url.pathname.match(/^\/api\/builtin\/audio\/([a-z0-9-]+)$/);
+  if(['GET','HEAD'].includes(req.method)&&builtinAudio){
+    res.writeHead(302,{Location:'/audio/'+builtinAudio[1]+'.mp3','Cache-Control':'public, max-age=3600'});
+    return res.end();
+  }
+  if(req.method==='POST'&&url.pathname==='/api/agent/analyze')return send(res,200,analyzeSong(await read(req,400000)));
+  if(req.method==='POST'&&url.pathname==='/api/agent/plan-jobs'){
+    const created=await planJobsPublic.create(await read(req,400000));
+    return send(res,202,created);
+  }
+  const planStep=url.pathname.match(/^\/api\/agent\/plan-jobs\/([^/]+)\/(course|dungeon)$/);
+  if(req.method==='POST'&&planStep){
+    const input=await read(req,12000),config=requireModelConfig(input);
+    const id=decodeURIComponent(planStep[1]);
+    const job=planStep[2]==='course'?await planJobsPublic.course(id,config):await planJobsPublic.dungeon(id,config);
+    return job?send(res,200,job):send(res,404,{error:{code:'NOT_FOUND',message:'课程生成任务不存在或已过期'}});
+  }
+  const planJobMatch=url.pathname.match(/^\/api\/agent\/plan-jobs\/([^/]+)$/);
+  if(req.method==='GET'&&planJobMatch){
+    const job=await planJobsPublic.get(decodeURIComponent(planJobMatch[1]));
+    return job?send(res,200,job):send(res,404,{error:{code:'NOT_FOUND',message:'课程生成任务不存在或已过期'}});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/agent/record-lesson'){
+    const input=await read(req),config=requireModelConfig(input);
+    return send(res,200,await model.recordLesson({...input,modelConfig:config}));
+  }
+  if(req.method==='POST'&&url.pathname==='/api/sessions'){
+    const input=await read(req);
+    if(input&&input.courseId)await persistence.hydrateCourse(input.courseId);
+    const created=begin(input);
+    await savePersisted(created.id,null);
+    return send(res,201,created);
+  }
+  if(req.method==='GET'&&url.pathname.startsWith('/api/sessions/')){
+    const id=decodeURIComponent(url.pathname.split('/')[3]||'');
+    await loadPersisted(id);
+    return send(res,200,url.pathname.endsWith('/node')?node(id):get(id));
+  }
+  const restartMatch=url.pathname.match(/^\/api\/sessions\/([^/]+)\/restart$/);
+  if(req.method==='POST'&&restartMatch){
+    const id=decodeURIComponent(restartMatch[1]),input=await read(req),config=input?.modelConfig?modelConfig.validate(input.modelConfig):null;
+    await loadPersisted(id);
+    const result=await restart(id,{modelConfig:config});
+    await savePersisted(result.session.id,null);
+    const raw=sessionRaw(result.session.id);
+    if(raw?.course)await persistence.saveCourse(raw.course);
+    return send(res,201,result);
+  }
+  const publicSessionAction=url.pathname.match(/^\/api\/(answers|moves|respond|teach)$/);
+  if(req.method==='POST'&&publicSessionAction){
+    const input=await read(req),loaded=await loadPersisted(input.sessionId);
+    const action={answers:answer,moves:move,respond:respond,teach:teach}[publicSessionAction[1]];
+    const result=action(input);
+    await savePersisted(input.sessionId,loaded.raw);
+    return send(res,200,result);
+  }
+  if(publicDisabledPath(url.pathname))return send(res,404,{error:{code:'PUBLIC_DISABLED',message:'该功能仅在本地模式可用'}});
+  return send(res,404,{error:{code:'NOT_FOUND',message:'接口不存在'}});
+}
+async function handle(req,res,ctx={}){
+  const publicMode=ctx.publicMode===true||process.env.VIBE_PUBLIC_MODE==='1';
+  const port=req.socket?.localPort;
+  if(!originAllowed(req,publicMode,port))return send(res,403,{error:{code:'ORIGIN_DENIED',message:'仅允许当前站点页面调用'}});
+  const url=new URL(req.url,requestBase(req,publicMode,port));
   try{
+    if(publicMode)return await handlePublic(req,res,url);
     if(req.method==='GET'&&assets[url.pathname]){
       const name=assets[url.pathname],ext=name.split('.').pop();return send(res,200,fs.readFileSync(path.join(root,name)),mime[ext]);
     }
@@ -280,14 +410,15 @@ function createServer(){return http.createServer(async(req,res)=>{
   }catch(error){
     const code=error.code||'REQUEST_FAILED';
     const status=code==='NOT_FOUND'?404:code==='MODEL_UNAVAILABLE'?503:code==='MODEL_UPSTREAM'?502:
-      ['MODEL_CONFIG','COURSE_INVALID'].includes(code)?500:code==='MODEL_OUTPUT'?502:
-      ['ALREADY_COMPLETED','STALE_NODE','RUN_INCOMPLETE','TEACHING_REQUIRED','TEACHING_STATE'].includes(code)?409:400;
+      code==='MODEL_CONFIG'?400:code==='COURSE_INVALID'?500:code==='MODEL_OUTPUT'?502:
+      ['ALREADY_COMPLETED','STALE_NODE','RUN_INCOMPLETE','TEACHING_REQUIRED','TEACHING_STATE','STORAGE_CONFLICT'].includes(code)?409:400;
     send(res,status,{error:{code,message:String(error.message||'请求失败').slice(0,250)}});
   }
-});}
+}
+function createServer(options={}){return http.createServer((req,res)=>handle(req,res,options))}
 if(require.main===module){
   loadEnv(path.join(root,'.env'));
   const port=Number(process.env.PORT||8767);
   createServer().listen(port,'127.0.0.1',()=>console.log(`VIBE Agent: http://127.0.0.1:${port}/`));
 }
-module.exports={createServer,capabilities,assets};
+module.exports={createServer,handle,capabilities,assets};

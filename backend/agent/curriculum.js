@@ -125,6 +125,27 @@ function registerCourse(course,{songCatalog,lineCatalog}={}) {
   return stored;
 }
 
+function exportCourse(id) {
+  pruneDynamicCourses();
+  const record=dynamicCourses.get(id);
+  if(!record)return null;
+  return {
+    course:{...record.course},
+    materials:record.course.materials||null,
+    expiresAt:record.expiresAt
+  };
+}
+
+function importCourse(record) {
+  if(!record||typeof record!=='object'||!record.course||typeof record.course.id!=='string')fail('课程快照无效','COURSE_INVALID');
+  const course={...record.course};
+  if(record.materials){
+    Object.defineProperty(course,'materials',{value:record.materials,enumerable:false});
+  }
+  dynamicCourses.set(course.id,{course,expiresAt:Number(record.expiresAt)||Date.now()+dynamicCourseTtlMs});
+  return course;
+}
+
 function materialForCourse(course) {
   return course.materials||{songs,lines};
 }
@@ -188,6 +209,8 @@ module.exports={
   getCourse,
   getCourseById,
   registerCourse,
+  exportCourse,
+  importCourse,
   publicMap,
   publicNode,
   nodeById,

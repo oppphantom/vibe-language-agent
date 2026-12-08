@@ -5,11 +5,20 @@ const {validateSong,validateLine}=require('../../shared/contract');
 const root=path.join(__dirname,'../../content/builtin');
 const catalog=require('../../content/builtin/manifest.json').map(song=>validateSong(song));
 const byId=new Map(catalog.map(song=>[song.id,song]));
+// 静态 require 让 Vercel 的打包器能追踪歌词文件；不要改回 path.join 动态 require
+const lyricFiles={
+  'cruel-summer':require('../../content/builtin/lyrics/cruel-summer.json'),
+  'rolling-in-the-deep':require('../../content/builtin/lyrics/rolling-in-the-deep.json'),
+  'memories':require('../../content/builtin/lyrics/memories.json'),
+  'odyssey':require('../../content/builtin/lyrics/odyssey.json'),
+  'gunjo':require('../../content/builtin/lyrics/gunjo.json')
+};
 function songs(language){return catalog.filter(song=>!language||song.language===language)}
 function lyrics(id){
  const song=byId.get(id);if(!song)return null;
- const slug=id.slice('builtin-'.length);
- const lines=require(path.join(root,'lyrics',slug+'.json')).map(validateLine);
+ const slug=id.slice('builtin-'.length),source=lyricFiles[slug];
+ if(!source)return null;
+ const lines=source.map(validateLine);
  return {status:'unverified',source:'LRCLIB 同步歌词 · 未经逐句人工复核',song,lines};
 }
 function audio(req,res,id){

@@ -7,6 +7,7 @@ data/
 *.sqlite*
 *.db
 *.mp3
+!content/builtin/audio/*.mp3
 *.m4a
 *.mp4
 *.mov
@@ -17,3 +18,5 @@ data/
 .DS_Store
 coverage/
 dist/
+public/
+.vercel/

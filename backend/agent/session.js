@@ -182,7 +182,7 @@ function answer(raw){
   return respond({sessionId:input.sessionId,nodeId:input.nodeId,submissionId:input.submissionId,choice:input.choice});
 }
 
-async function restart(id){
+async function restart(id,{modelConfig=null}={}){
   const previous=requireSession(id);
   if(previous.status!=='completed')fail('完成全部关卡后才能重新开始','RUN_INCOMPLETE');
   if(previous.restartPromise)return previous.restartPromise;
@@ -191,7 +191,7 @@ async function restart(id){
     if(course.mode==='ai_generated'){
       const song=course.materials?.songs?.[0];
       if(!song)fail('动态课程缺少歌曲材料','COURSE_INVALID');
-      course.dungeon=await dungeonAgent.generate(course,{song,lines});
+      course.dungeon=await dungeonAgent.generate(course,{song,lines,...(modelConfig?{config:modelConfig}:{})});
     }
     const game=createDungeonGame(course,lines),session=createSession(course,game);
     return {session:view(session),node:publicSessionNode(session)};
@@ -203,4 +203,7 @@ async function restart(id){
   }
 }
 
-module.exports={begin,get,node,move,respond,teach,answer,restart};
+function raw(id){return sessions.get(id)}
+function restore(id,session){if(!session)fail('会话快照无效');sessions.set(id,session);return session}
+function has(id){return sessions.has(id)}
+module.exports={begin,get,node,move,respond,teach,answer,restart,raw,restore,has};

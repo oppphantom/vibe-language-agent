@@ -65,8 +65,9 @@
       if(!current.firstPlayed)return;
       current.busy=true;$('recordNext').disabled=true;$('recordProgress').textContent='正在为这句歌词生成读音和语境讲解…';
       const index=state.lines.findIndex(line=>line.id===current.line.id);
-      try{const result=await request('/api/agent/record-lesson','POST',{line:current.line.text,
-        previous:state.lines[index-1]?.text||'',next:state.lines[index+1]?.text||'',language:current.song.language,profile:current.profile});
+      try{const modelConfig=publicMode()?byok()?.get():null;const result=await request('/api/agent/record-lesson','POST',{line:current.line.text,
+        previous:state.lines[index-1]?.text||'',next:state.lines[index+1]?.text||'',language:current.song.language,profile:current.profile,
+        ...(modelConfig?{modelConfig}:{})});
         if(record!==current)return;current.lesson=result.lesson;current.stage=1;$('recordProgress').textContent='读音讲解已准备好。';
       }catch(error){if(record===current)$('recordProgress').textContent='讲解生成失败：'+error.message}
       finally{current.busy=false;if(record===current)renderRecord()}
@@ -129,6 +130,30 @@
       updateShelfScroll('musicSongs','musicSongsScroll');
     }catch(error){$('musicStatus').textContent='内置歌曲加载失败：'+error.message}
   }
+  const publicMode=()=>window.vibeRuntime?.publicMode===true;
+  const byok=()=>window.vibeByok;
+  function localModelView(){
+    const config=byok()?.get();
+    return config?byok().publicView(config):{configured:false,source:'browser',endpoint:'',model:'',apiType:'chat_completions',apiKeySet:false};
+  }
+  function applyPublicMode(){
+    state.provider='builtin';
+    const select=$('musicProvider');
+    if(select){for(const option of [...select.options])if(option.value!=='builtin')option.remove();select.value='builtin';const label=select.closest('label');if(label)label.hidden=true}
+    for(const id of ['connectMusic','loadLibrary','libraryArtistLabel','qqLibraryPanel','neteaseSearch','discoverDrawer','systemControls'])if($(id))$(id).hidden=true;
+    const note=document.querySelector('.platform-note');if(note)note.hidden=true;
+    const hero=document.querySelector('.hero-support');if(hero)hero.textContent='选择一首内置教学歌曲，按句听原声；Agent 选表达、写教学、设计关卡。';
+    if($('goLibrary'))$('goLibrary').textContent='选择内置歌曲';
+    const firstCapability=document.querySelector('.capability-card p');if(firstCapability)firstCapability.textContent='点一行内置歌曲的歌词，定位本句并在句末暂停。';
+    const libraryIntro=document.querySelector('#musicLibrary > p');if(libraryIntro)libraryIntro.textContent='内置教学歌曲可直接选择并逐句听原声。';
+    const step=document.querySelector('#stepRail .step[data-step="choose"] small');if(step)step.textContent='内置歌曲';
+    const tag=document.querySelector('#musicLibrary .section-head .tag');if(tag)tag.textContent='内置播放';
+    if($('modelApiKey'))$('modelApiKey').required=false;
+    const security=document.querySelector('.security-note');
+    if(security)security.textContent='密钥只保存在当前浏览器的 localStorage 中，并随每次请求发送；服务端不会保存、记录或共享你的 Key。清除浏览器数据后需重新填写。';
+    const session=document.querySelector('.session-note');
+    if(session)session.textContent='本轮进度保存在 Vercel KV 中，24 小时内可继续；清除浏览器数据不会删除服务端会话。';
+  }
   function renderModelStrip(config){
     const configured=config?.configured===true;
     const source=config?.source==='session'?'本次运行配置':config?.source==='environment'?'.env / 环境变量':'';
@@ -136,7 +161,7 @@
     $('settingsTab').textContent='模型设置';
     $('modelStatusHint').textContent=configured
       ?`已连接：${config.model||'模型'}${source?' · '+source:''}`
-      :'仅影响自有歌曲。';
+      :publicMode()?'用自己的模型生成课程。':'仅影响自有歌曲。';
     $('planSong').hidden=!configured;
     $('openModelFromStudy').hidden=configured;
   }
@@ -149,13 +174,14 @@
     $('modelApiType').value=config?.apiType||'chat_completions';
     $('modelPreset').value=/ark\.cn-beijing\.volces\.com\/api\/v3\/responses\/?$/.test(config?.endpoint||'')?'volcengine':
       config?.endpoint==='https://api.openai.com/v1/chat/completions'?'openai':'custom';
-    const source=config?.source==='session'?'本次运行配置':config?.source==='environment'?'.env / 环境变量':'尚未配置';
+    const source=config?.source==='session'?'本次运行配置':config?.source==='environment'?'.env / 环境变量':config?.source==='browser'?'当前浏览器':'尚未配置';
     $('modelSettingsStatus').className=state.modelConfigured?'is-success':'';
     $('modelSettingsStatus').textContent=state.modelConfigured?`模型已连接：${config.model} · ${source}。API Key 已隐藏。`:'尚未连接模型。填写下方信息后测试连接。';
     if(state.modelConfigured&&state.lines.length)$('planStatus').textContent='模型已连接，可以开始。';
     else if(!state.modelConfigured)$('planStatus').textContent='模型未连接。';
   }
   async function loadModelConfig(){
+    if(publicMode()){renderModelConfig(localModelView());return}
     try{renderModelConfig(await request('/api/model-config'))}
     catch(error){$('modelSettingsStatus').className='is-error';$('modelSettingsStatus').textContent='读取模型配置失败：'+error.message}
   }
@@ -168,16 +194,26 @@
   $('modelSettingsForm').onsubmit=async event=>{
     event.preventDefault();
     const button=$('testModelConfig');
-    const input={endpoint:$('modelEndpoint').value.trim(),model:$('modelName').value.trim(),apiKey:$('modelApiKey').value.trim(),apiType:$('modelApiType').value};
-    button.disabled=true;$('modelSettingsStatus').className='';$('modelSettingsStatus').textContent='正在测试接口；成功后只在本次 Node.js 进程内保存…';
+    const existing=publicMode()?byok()?.get():null;
+    const input={endpoint:$('modelEndpoint').value.trim(),model:$('modelName').value.trim(),apiKey:$('modelApiKey').value.trim()||existing?.apiKey||'',apiType:$('modelApiType').value};
+    if(publicMode()&&!byok()?.normalize(input)){$('modelSettingsStatus').className='is-error';$('modelSettingsStatus').textContent='请填写完整的 HTTPS 接口地址、模型名称和 API Key。';return}
+    button.disabled=true;$('modelSettingsStatus').className='';
+    $('modelSettingsStatus').textContent=publicMode()?'正在测试接口；成功后保存在当前浏览器…':'正在测试接口；成功后只在本次 Node.js 进程内保存…';
     try{
       const result=await request('/api/model-config/test','POST',input);
-      $('modelApiKey').value='';renderModelConfig(result.config);
+      $('modelApiKey').value='';
+      if(publicMode()){byok().save(input);renderModelConfig(localModelView())}
+      else renderModelConfig(result.config);
       $('modelSettingsStatus').textContent=`连接成功：${result.config.model}。现在可以返回「开始学习」。`;
     }catch(error){$('modelSettingsStatus').className='is-error';$('modelSettingsStatus').textContent='连接失败：'+error.message}
     finally{button.disabled=false}
   };
   $('clearModelConfig').onclick=async()=>{
+    if(publicMode()){
+      byok()?.clear();$('modelApiKey').value='';renderModelConfig(localModelView());
+      $('modelSettingsStatus').textContent='已清除当前浏览器中的模型配置。';
+      return;
+    }
     try{const result=await request('/api/model-config','DELETE');$('modelApiKey').value='';renderModelConfig(result.config)}
     catch(error){$('modelSettingsStatus').className='is-error';$('modelSettingsStatus').textContent='清除失败：'+error.message}
   };
@@ -228,7 +264,7 @@
     $('qqLibraryPanel').hidden=state.provider!=='qqmusic';$('qqLibraryResults').replaceChildren();$('qqLibraryStatus').textContent='';
     $('discoverForm').querySelector('button').disabled=!apple;
     $('discoverStatus').textContent=apple?'':'跨歌曲资料库索引目前只支持 Mac「音乐」；可以先在客户端换歌，再连接当前歌曲。';
-    $('musicStatus').textContent='选择音乐软件，然后连接本地音乐。';
+    $('musicStatus').textContent=publicMode()?'选择一首内置歌曲开始。':'选择音乐软件，然后连接本地音乐。';
     document.documentElement.classList.remove('has-dense-glass');
     shelfPairs.forEach(pair=>updateShelfScroll(...pair));
     if(builtin)loadBuiltins();
@@ -611,15 +647,22 @@
     try{
       const health=await request('/api/health');
       state.platform=health.platform||'unknown';state.modelConfigured=health.modelConfigured===true;
-      $('planSong').disabled=!state.modelConfigured;
-      if(!state.modelConfigured)$('planStatus').textContent='模型未连接。';
+      if(health.publicMode===true){
+        window.vibeRuntime={publicMode:true,planMode:health.planMode||'steps'};
+        applyPublicMode();
+        state.modelConfigured=Boolean(byok()?.present());
+        renderModelConfig(localModelView());
+      }else{
+        $('planSong').disabled=!state.modelConfigured;
+        if(!state.modelConfigured)$('planStatus').textContent='模型未连接。';
+      }
     }catch{}
     await loadModelConfig();
-    if(state.platform==='win32'){
+    if(state.platform==='win32'&&!publicMode()){
       $('musicProvider').querySelector('option[value=apple]')?.remove();
       $('qqLibrary').hidden=true;
       if($('discoverDrawer'))$('discoverDrawer').hidden=true;
-    }else $('neteasePlaylists').hidden=true;
+    }else if(!publicMode())$('neteasePlaylists').hidden=true;
     updateProvider();
   })();
 })();
